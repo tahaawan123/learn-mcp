@@ -41,14 +41,12 @@ npm run deploy   # deploys learn-mcp-step-02
 - **ChatGPT (`chatgpt.png`, `chatgpt-2.png` – `chatgpt-6.png`):** Connected `Stockroom Step 02` (`chatgpt-2.png`). Tested all prompts (`chatgpt.png`, `chatgpt-3.png` – `chatgpt-6.png`): `create_note`, `list_notes`, `get_note`, and `delete_note` ran against live KV, and ChatGPT also saw the note previously created from Claude (`note_0d0d0a47d612`), confirming persistent cross-client KV state.
 - **Host annotation behaviour observed:** In this test run, both Claude and ChatGPT executed `delete_note` directly without showing an extra confirmation prompt despite `destructiveHint: true` (client confirmation behaviour varies by host settings and plan — reinforcing why step 16 adds explicit elicitation confirmations for destructive actions).
 
-## Practice Questions
 
-*(Optional / ungraded — write your answers on one line as `Practice: 1 X, 2 Y, ...` before opening the answers in `README.md`.)*
 
 ## Reflection
 
-*(Replace these three lines in your own words before tagging `step-02-done`)*
+1. **Learned:** I learned how to design useful MCP tools and connect them with Cloudflare Workers KV for storing notes. I also understood how `list_notes`, `get_note`, `create_note`, and `delete_note` work and how Claude and ChatGPT can use the same stored data.
 
-1. **Learned:** 
-2. **Hard:** 
-3. **Next on my own:** 
+2. **Hard:** Understanding how KV storage works and how to handle pagination, validation, and concurrent requests was a bit challenging. I went through the code and tests to understand how everything works together.
+
+3. **Next on my own:** I want to learn more about advanced MCP tool design, improve error handling and security, and build more practical automation tools using MCP.
