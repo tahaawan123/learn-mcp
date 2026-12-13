@@ -49,4 +49,4 @@ npm run deploy   # deploys learn-mcp-step-02
 
 2. **Hard:** Understanding how KV storage works and how to handle pagination, validation, and concurrent requests was a bit challenging. I went through the code and tests to understand how everything works together.
 
-3. **Next on my own:** I want to learn more about advanced MCP tool design, improve error handling and security, and build more practical automation tools using MCP.
+3. **Next on my own:** I want to learn more about advanced MCP tool design, improve error handling and security, and build more practical automation tools using  MCP.
