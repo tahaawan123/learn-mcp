@@ -1,0 +1,153 @@
+import { env } from "cloudflare:workers";
+import { z } from "zod";
+
+export const NoteCategorySchema = z.enum(["customer", "order", "follow_up", "general"]);
+export type NoteCategory = z.infer<typeof NoteCategorySchema>;
+
+export const NoteSortSchema = z.enum(["newest", "oldest", "title"]);
+export type NoteSort = z.infer<typeof NoteSortSchema>;
+
+export const NoteSummarySchema = z.object({
+	id: z.string(),
+	title: z.string(),
+	category: NoteCategorySchema,
+	account: z.string().optional(),
+	createdAt: z.string(),
+	updatedAt: z.string(),
+});
+export type NoteSummary = z.infer<typeof NoteSummarySchema>;
+
+export const NoteSchema = NoteSummarySchema.extend({
+	body: z.string(),
+});
+export type Note = z.infer<typeof NoteSchema>;
+
+const NOTE_KEY_PREFIX = "note:";
+
+function noteKey(id: string): string {
+	return `${NOTE_KEY_PREFIX}${id}`;
+}
+
+function createNoteId(): string {
+	return `note_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
+}
+
+function toSummary(note: Note): NoteSummary {
+	return {
+		id: note.id,
+		title: note.title,
+		category: note.category,
+		...(note.account !== undefined && { account: note.account }),
+		createdAt: note.createdAt,
+		updatedAt: note.updatedAt,
+	};
+}
+
+export async function createNote(input: {
+	title: string;
+	body: string;
+	category: NoteCategory;
+	account?: string;
+}): Promise<Note> {
+	const now = new Date().toISOString();
+	const note: Note = {
+		id: createNoteId(),
+		title: input.title,
+		body: input.body,
+		category: input.category,
+		...(input.account !== undefined && { account: input.account }),
+		createdAt: now,
+		updatedAt: now,
+	};
+
+	// Store the summary in KV metadata so list_notes can paginate without reading every note body.
+	await env.NOTES.put(noteKey(note.id), JSON.stringify(note), {
+		metadata: toSummary(note),
+	});
+
+	return note;
+}
+
+export async function getNote(id: string): Promise<Note | null> {
+	const raw = await env.NOTES.get(noteKey(id), "json");
+	if (raw === null) {
+		return null;
+	}
+	const parsed = NoteSchema.safeParse(raw);
+	return parsed.success ? parsed.data : null;
+}
+
+export async function deleteNote(id: string): Promise<NoteSummary | null> {
+	const existing = await getNote(id);
+	if (existing === null) {
+		return null;
+	}
+	await env.NOTES.delete(noteKey(id));
+	return toSummary(existing);
+}
+
+export async function listNotes(options: {
+	category?: NoteCategory;
+	sort: NoteSort;
+	limit: number;
+	cursor?: string;
+}): Promise<{
+	notes: NoteSummary[];
+	totalMatching: number;
+	hasMore: boolean;
+	nextCursor?: string;
+}> {
+	const summaries: NoteSummary[] = [];
+	let kvCursor: string | undefined;
+
+	// Collect note summaries across KV pages so filtering and sorting work consistently.
+	do {
+		const page = await env.NOTES.list<NoteSummary>({
+			prefix: NOTE_KEY_PREFIX,
+			limit: 1000,
+			...(kvCursor !== undefined && { cursor: kvCursor }),
+		});
+
+		for (const key of page.keys) {
+			const parsedMeta = NoteSummarySchema.safeParse(key.metadata);
+			if (parsedMeta.success) {
+				summaries.push(parsedMeta.data);
+				continue;
+			}
+			const fallbackNote = await env.NOTES.get(key.name, "json");
+			const parsedNote = NoteSchema.safeParse(fallbackNote);
+			if (parsedNote.success) {
+				summaries.push(toSummary(parsedNote.data));
+			}
+		}
+
+		kvCursor = page.list_complete ? undefined : page.cursor;
+	} while (kvCursor !== undefined);
+
+	const filtered = options.category
+		? summaries.filter((note) => note.category === options.category)
+		: summaries;
+
+	filtered.sort((a, b) => {
+		if (options.sort === "oldest") {
+			return a.updatedAt.localeCompare(b.updatedAt);
+		}
+		if (options.sort === "title") {
+			return a.title.localeCompare(b.title);
+		}
+		return b.updatedAt.localeCompare(a.updatedAt);
+	});
+
+	const offset = options.cursor ? Number.parseInt(options.cursor, 10) : 0;
+	const safeOffset = Number.isFinite(offset) && offset >= 0 ? offset : 0;
+	const slice = filtered.slice(safeOffset, safeOffset + options.limit);
+	const nextOffset = safeOffset + slice.length;
+	const hasMore = nextOffset < filtered.length;
+
+	return {
+		notes: slice,
+		totalMatching: filtered.length,
+		hasMore,
+		...(hasMore && { nextCursor: String(nextOffset) }),
+	};
+}
